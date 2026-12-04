@@ -6,8 +6,10 @@ candidate isolation, with the selected window (green) expanded with smaller
 windows (grey) up to the final bounds (dashed). Bottom right: isolated
 candidate.
 
-Signal: Mc = 1e-2 Msun, dL = 80 kpc, pack 10, Tsft = 9 s. The isolation is
-the one of the production search (pbh_viterbi.search.candidates).
+Signal: Mc = 1e-2 Msun, dL = 80 kpc, pack 10, Tsft = 9 s. The map is built as in the v1.3 search
+(in-memory injection, the chunk strain high-passed once at FMIN, SFTs without per-segment filtering,
+bin+sft normalisation: config.SFT_HIGHPASS = "chunk", config.MAP_NORMALISATION = "bin+sft"), and the
+isolation is the one of the production search (pbh_viterbi.search.candidates).
 
     python figures/fig4_pipeline_stages.py
 """
@@ -16,11 +18,16 @@ import argparse
 
 import matplotlib.pyplot as plt
 import numpy as np
-from _common import add_common_arguments, hours_since_start, injected_sfts, normalized_log_power, save, style_axis
+from _common import add_common_arguments, save, style_axis
 
-from pbh_viterbi.paths import PLOTS_DIR
+from pbh_viterbi.config import FMAX, FMIN, MAP_NORMALISATION, SFT_HIGHPASS, t_to_merger_for_mchirp
+from pbh_viterbi.o3.frames import read_pack_frames
+from pbh_viterbi.o3.packs import pack_window
+from pbh_viterbi.paths import PLOTS_DIR, o3_pack_dir
 from pbh_viterbi.search.candidates import isolate_candidate
+from pbh_viterbi.sft.fast import highpass, sft_matrix
 from pbh_viterbi.sft.maps import remapped_map, viterbi_track
+from pbh_viterbi.waveform.injection import equal_component_masses, inject_in_memory
 
 PACK, TSFT = 10, 9
 SIGNAL = {"mchirp": 1e-2, "distance": 0.080, "ra": 1.0, "dec": 0.5, "pol": 0.2}
@@ -44,15 +51,33 @@ def draw_region(ax, start, end, color, alpha, linewidth):
         ax.axvline(edge, color=color, linewidth=linewidth, linestyle="--", alpha=0.95)
 
 
+def search_map(o3_dir):
+    """(hours, x_grid, remapped power) of the injected pack, built as in the v1.3 search."""
+    from pycbc.conversions import mchirp_from_mass1_mass2
+
+    t_start = pack_window(PACK)[0]
+    raw = read_pack_frames(o3_pack_dir(PACK, o3_dir), t_start)
+    m1, m2 = equal_component_masses(SIGNAL["mchirp"])
+    t_to_merger = t_to_merger_for_mchirp(float(mchirp_from_mass1_mass2(m1, m2)))
+    _, segments = inject_in_memory(m1, m2, SIGNAL["distance"], t_to_merger, SIGNAL["ra"], SIGNAL["dec"],
+                                   SIGNAL["pol"], t_start, raw)
+    strain = np.concatenate([np.asarray(s, dtype=np.float64) for s in segments])
+    sample_rate = 1.0 / segments[0].delta_t
+    chunk_hp = SFT_HIGHPASS == "chunk"
+    if chunk_hp:
+        strain = highpass(strain, sample_rate, FMIN)
+    sfts = sft_matrix(strain, sample_rate, TSFT, FMIN, FMAX - FMIN, prefiltered=chunk_hp)
+    x_grid, power = remapped_map(sfts, TSFT, FMIN, MAP_NORMALISATION)
+    hours = np.arange(power.shape[0]) * TSFT / 3600.0
+    return hours, x_grid, power
+
+
 def main():
     args = add_common_arguments(argparse.ArgumentParser(description=__doc__)).parse_args()
     plt.rcParams.update({"font.size": FONT_SIZE, "axes.labelsize": FONT_SIZE, "xtick.labelsize": FONT_SIZE,
                          "ytick.labelsize": FONT_SIZE, "axes.linewidth": 0.9, "savefig.dpi": 400})
 
-    sfts = injected_sfts("fig4", PACK, TSFT, **SIGNAL, threads=args.threads, regenerate=args.regenerate,
-                         o3_dir=args.o3_dir)
-    hours = hours_since_start(sfts)
-    x_grid, power = remapped_map(sfts.sft.T, TSFT, normalisation="bin")  # paper maps (per-bin normalisation)
+    hours, x_grid, power = search_map(args.o3_dir)
     track_index = viterbi_track(power)
     track = x_grid[track_index]
 
@@ -67,7 +92,9 @@ def main():
 
     fig, ((ax_map, ax_track), (ax_iso, ax_final)) = plt.subplots(2, 2, figsize=(14.0, 8.8), constrained_layout=True)
 
-    image = ax_map.imshow(normalized_log_power(power.T), origin="lower", aspect="auto", interpolation="none",
+    log_power = np.log10(power.T ** 2)  # |SFT|^2 of the normalised map
+    lo, hi = np.percentile(log_power, [1, 99.9])  # colour range robust to a few extreme pixels
+    image = ax_map.imshow(np.clip((log_power - lo) / (hi - lo), 0, 1), origin="lower", aspect="auto", interpolation="none",
                           cmap="viridis",
                           extent=[float(hours[0]), float(hours[-1] + TSFT / 3600.0), float(x_grid[0]),
                                   float(x_grid[-1] + np.median(np.diff(x_grid)))])

@@ -6,6 +6,10 @@ with the lower bound of the distance reach (Fig. 6) overlaid. Side panels:
 median over the other axis of the per-cell medians, with a band of the
 median per-cell standard deviation.
 
+For a non-rectangular grid (each chirp mass with its own distances, e.g. the v13.1 campaign) use
+--fill-gaps: inside the distance range of each mass, a distance it does not have takes the value of its
+nearest (in log d) injected distance, so the columns have no empty stripes; outside it stays blank.
+
     python figures/fig7_chirp_mass_error.py
 """
 
@@ -40,16 +44,33 @@ def main():
     parser.add_argument("--campaign-csv", type=Path, default=CAMPAIGN_CSV)
     parser.add_argument("--threshold", type=Path, default=THRESHOLD_JSON)
     parser.add_argument("--output", type=Path, default=PLOTS_DIR / "fig7_chirp_mass_error.png")
+    parser.add_argument("--xlim", type=float, nargs=2, default=MCHIRP_RANGE, metavar=("MIN", "MAX"),
+                        help="Chirp-mass range (Msun); default: the paper figure.")
+    parser.add_argument("--ymin", type=float, default=1e-1, help="Lower distance limit (kpc); default 0.1.")
+    parser.add_argument("--fill-gaps", action="store_true",
+                        help="Non-rectangular grids: fill each mass column from its nearest injected distance.")
+    parser.add_argument("--side-symlog", action="store_true",
+                        help="Side panels on a symlog scale (linear below 0.1, as the colour bar): for campaigns whose "
+                             "lightest masses have |delta| of tens beyond the reach.")
     args = parser.parse_args()
 
     df = load_campaign(args.campaign_csv, args.threshold)
     df["delta"] = (df["mass"] - df["mchirp"]) / df["mchirp"]
     stats = df.groupby(["mchirp", "distance"])["delta"].agg(median="median", std="std").reset_index()
 
-    in_range = (stats["mchirp"] >= MCHIRP_RANGE[0]) & (stats["mchirp"] <= MCHIRP_RANGE[1])
+    in_range = (stats["mchirp"] >= args.xlim[0] * 0.999) & (stats["mchirp"] <= args.xlim[1] * 1.001)
     mchirp = np.sort(stats.loc[in_range, "mchirp"].unique())
     distance = np.sort(stats["distance"].unique())
     grid = stats.pivot(index="distance", columns="mchirp", values="median")[mchirp].values
+    if args.fill_gaps:
+        log_d = np.log10(distance)
+        for j in range(grid.shape[1]):
+            have = np.flatnonzero(np.isfinite(grid[:, j]))
+            if have.size == 0:
+                continue
+            inside = np.arange(have[0], have[-1] + 1)
+            nearest = have[np.abs(log_d[inside, None] - log_d[None, have]).argmin(axis=1)]
+            grid[inside, j] = grid[nearest, j]
     stats = stats[in_range]
     right_med = stats.groupby("distance")["median"].median().reindex(distance).values
     right_std = stats.groupby("distance")["std"].median().reindex(distance).values
@@ -71,8 +92,8 @@ def main():
     ax_main.set_xscale("log")
     ax_main.set_yscale("log")
     ax_main.set_ylabel(r"$d_L\ (\mathrm{kpc})$")
-    ax_main.set_xlim(*MCHIRP_RANGE)
-    ax_main.set_ylim(bottom=1e-1)
+    ax_main.set_xlim(*args.xlim)
+    ax_main.set_ylim(bottom=args.ymin)
     ax_main.tick_params(labelbottom=False)
     ax_main.xaxis.set_minor_locator(minor_log_locator())
     ax_main.yaxis.set_minor_locator(minor_log_locator())
@@ -91,6 +112,11 @@ def main():
     ax_right.tick_params(labeltop=True, labelsize=14)
     ax_right.yaxis.set_minor_locator(minor_log_locator())
     ax_right.xaxis.set_major_locator(plt.FixedLocator([-1, 0, 1]))
+    if args.side_symlog:
+        ax_right.set_xscale("symlog", linthresh=LINTHRESH, linscale=LINSCALE)
+        ax_right.set_xlim(-1, max(10, np.nanmax(right_med + right_std) * 1.5))
+        ax_right.xaxis.set_major_locator(plt.FixedLocator([0, 10]))
+        ax_right.xaxis.set_minor_locator(plt.NullLocator())
 
     ax_bot.fill_between(mchirp, bottom_med - bottom_std, bottom_med + bottom_std, alpha=0.25, color="indianred")
     ax_bot.plot(mchirp, bottom_med, color="indianred", lw=1.1)
@@ -103,7 +129,12 @@ def main():
     ax_bot.xaxis.set_minor_locator(minor_log_locator())
     ax_bot.yaxis.set_major_locator(plt.FixedLocator([0, 10]))
     ax_bot.tick_params(axis="y", labelsize=13)
-    ax_bot.set_xlim(2.6e-4, 1e-1)
+    ax_bot.set_xlim(*args.xlim)
+    if args.side_symlog:
+        ax_bot.set_yscale("symlog", linthresh=LINTHRESH, linscale=LINSCALE)
+        ax_bot.set_ylim(-1, max(10, np.nanmax(bottom_med + bottom_std) * 1.5))
+        ax_bot.yaxis.set_major_locator(plt.FixedLocator([0, 1, 100]))
+        ax_bot.yaxis.set_minor_locator(plt.NullLocator())
     ax_right.set_ylim(ax_main.get_ylim())
 
     reach = reach_kpc(args.campaign_csv, args.threshold)

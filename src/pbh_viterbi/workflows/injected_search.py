@@ -19,6 +19,8 @@ With --sky RA DEC POL every signal uses that fixed sky position instead.
 
 --signal-ids picks some signals of the grid, and --signal-list replaces the grid by a CSV
 of signals (signal_id, mchirp, distance), e.g. studies/multi_detector/quick_signals.csv.
+--campaign-plan <folder> (packs.csv + signals.csv, see pbh_viterbi.campaign) injects into the pack
+the signals of its block.
 
 Output: results/search/search_results_injected_pack-<pack>.csv
 
@@ -30,7 +32,7 @@ Examples:
 import logging
 from pathlib import Path
 
-from pbh_viterbi.campaign import assignment_for_pack
+from pbh_viterbi.campaign import assignment_for_pack, plan_signal_ids
 from pbh_viterbi.config import DEFAULT_SKY_SEED, INCLINATION, t_to_merger_for_mchirp
 from pbh_viterbi.jobs import split_for_job
 from pbh_viterbi.o3.frames import write_injected_framecache
@@ -109,6 +111,8 @@ def parse_args():
                              "(sky seed, pack, signal_id); use ids >= 1000 to keep them apart from the grid.")
     parser.add_argument("--signal-ids", help="Comma-separated signal indices of the population grid "
                                              "(overrides --signals), e.g. 218,219,250.")
+    parser.add_argument("--campaign-plan", type=Path,
+                        help="Plan folder (packs.csv, signals.csv): inject the signals of the pack's block.")
     parser.add_argument("--sky-seed", type=int, default=DEFAULT_SKY_SEED)
     parser.add_argument("--sky", type=float, nargs=3, metavar=("RA", "DEC", "POL"),
                         help="Fixed sky position and polarisation (rad) for every signal.")
@@ -141,8 +145,14 @@ def main():
 
     if args.signals and (args.signal_list or args.signal_ids):
         raise ValueError("--signals cannot be combined with --signal-list or --signal-ids")
+    if args.campaign_plan and (args.signals or args.signal_list or args.signal_ids):
+        raise ValueError("--campaign-plan cannot be combined with --signals, --signal-list or --signal-ids")
     grid = build_signal_grid()
-    if args.signal_list:
+    if args.campaign_plan:
+        grid = read_signal_list(args.campaign_plan / "signals.csv")
+        chosen = plan_signal_ids(args.campaign_plan, args.pack)
+        log.info("Pack %d: %d signals of the plan %s", args.pack, len(chosen), args.campaign_plan)
+    elif args.signal_list:
         grid = read_signal_list(args.signal_list)
         chosen = sorted(grid)
         if args.signal_ids:
@@ -162,7 +172,7 @@ def main():
         start, end = assignment.signal_start, assignment.signal_end
         log.info("Pack %d: campaign signals [%d, %d)", args.pack, start, end)
 
-    if not (args.signal_list or args.signal_ids):
+    if not (args.campaign_plan or args.signal_list or args.signal_ids):
         chosen = list(range(start, end))
     signal_ids = split_for_job(chosen, args.n_jobs, args.job_id)
     name = csv_name(injected=True, pack=args.pack)

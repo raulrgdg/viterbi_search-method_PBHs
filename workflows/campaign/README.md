@@ -27,6 +27,16 @@ bash workflows/campaign/submit_condor.sh
 bash workflows/campaign/submit_slurm.sh
 ```
 
+**Campaign plans.** `CAMPAIGN` can also be a folder with `packs.csv` (pack, role, block) and
+`signals.csv` (signal_id, mchirp, distance in Mpc, block): every pack with role `search` injects the
+signals of its block (`--campaign-plan`), with 18 jobs per pack and the block size as the complete
+row count (`N_JOBS` overrides the jobs per pack). For example:
+
+```bash
+CAMPAIGN=path/to/plan PBH_VITERBI_RESULTS=results/my_campaign bash workflows/campaign/submit_condor.sh
+CAMPAIGN=path/to/plan PBH_VITERBI_RESULTS=results/my_campaign bash workflows/campaign/finalize.sh
+```
+
 The jobs activate the conda environment `pbh-viterbi`; use another one with
 `PBH_CONDA_ENV=<name> bash workflows/campaign/submit_condor.sh`. Re-running the
 command skips the complete packs. When every job has finished, run
@@ -34,7 +44,7 @@ command skips the complete packs. When every job has finished, run
 unmerged (two jobs finishing together on a shared filesystem can miss each
 other) and lists the incomplete packs.
 
-With the hybrid Tsft selection the jobs request 5 GB and write
+With the hybrid Tsft selection the jobs request 6 GB and write
 the per-Tsft products (`MEMORY`, `SEARCH_ARGS` in `submit_condor.sh`); the
 noise search must be re-run with the same code, since the threshold is set on
 its triggers:

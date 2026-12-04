@@ -34,11 +34,33 @@ def test_distance_reach_example():
     threshold = load_threshold(PAPER_DATA_DIR / "calibration" / "far_threshold.json")
     signal = pd.read_csv(SEARCH / "injected_search_O3b_H1_90packs.csv")
     recovered = is_candidate(threshold, signal.nmse, signal.nsigma)
-    reach = distance_reach(signal.mchirp, signal.distance, recovered).set_index("mchirp")
+    reach = distance_reach(signal.mchirp, signal.distance, recovered, method="cumulative").set_index("mchirp")
     row = reach.loc[reach.index[(reach.index - 0.0177945131298806).__abs__().argmin()]]
     assert round(row.d95 * 1e3, 2) == 107.71
     assert round(row.d95_low * 1e3, 2) == 100.0
     assert round(row.d95_high * 1e3, 2) == 107.71
+
+
+def test_efficiency_reach_follows_the_points():
+    """d95 from the per-distance efficiency: log-d crossing of 95%, independent of the points below it."""
+    from pbh_viterbi.sensitivity import distance_reach
+
+    d = [1.0, 2.0, 4.0, 8.0]
+    k = [100, 100, 90, 0]  # 100 injections per distance; 95% crossed halfway (in log d) between 2 and 4
+    rows = [(1e-2, di, i < ki) for di, ki in zip(d, k) for i in range(100)]
+    df = pd.DataFrame(rows, columns=["mchirp", "distance", "rec"])
+    r = distance_reach(df.mchirp, df.distance, df.rec).iloc[0]
+    assert abs(r.d95 - 2 ** 1.5) < 1e-9
+    assert r.d95_low < r.d95 < r.d95_high and not r.censored
+    # More saturated injections at small distance do not move it (they did with the cumulative fraction).
+    near = pd.DataFrame([(1e-2, 0.1 * j, True) for j in range(1, 8) for _ in range(100)], columns=df.columns)
+    both = pd.concat([near, df])
+    assert abs(distance_reach(both.mchirp, both.distance, both.rec).iloc[0].d95 - 2 ** 1.5) < 1e-9
+    assert distance_reach(both.mchirp, both.distance, both.rec, method="cumulative").iloc[0].d95 == 4.0
+    # An inversion (noise) is pooled by the non-increasing fit.
+    k2 = [100, 93, 100, 0]
+    df2 = pd.DataFrame([(1e-2, di, i < ki) for di, ki in zip(d, k2) for i in range(100)], columns=df.columns)
+    assert distance_reach(df2.mchirp, df2.distance, df2.rec).iloc[0].d95 > 2.0
 
 
 def test_shards_are_merged(tmp_path, monkeypatch):

@@ -44,7 +44,9 @@ def build_signal_grid(mchirp_grid=MCHIRP_GRID, distance_grid=DISTANCE_GRID):
 
 
 def sample_sky(seed, pack, signal_index):
-    """Draw (ra, dec, pol) uniformly, reproducibly for a given pack and signal.
+    """Draw an isotropic sky position and a uniform polarisation, reproducibly for a given pack and signal.
+
+    ra and pol are uniform; sin(dec) is uniform (dec itself is not), so the sky is isotropic.
 
     The draw depends only on (seed, pack, signal_index), so it does not change
     with the number of jobs a campaign is split into.
@@ -52,7 +54,7 @@ def sample_sky(seed, pack, signal_index):
     rng = np.random.default_rng([int(seed), int(pack), int(signal_index)])
     return {
         "ra": float(rng.uniform(*RA_RANGE)),
-        "dec": float(rng.uniform(*DEC_RANGE)),
+        "dec": float(np.arcsin(rng.uniform(np.sin(DEC_RANGE[0]), np.sin(DEC_RANGE[1])))),  # isotropic: uniform in sin(dec)
         "pol": float(rng.uniform(*POL_RANGE)),
     }
 

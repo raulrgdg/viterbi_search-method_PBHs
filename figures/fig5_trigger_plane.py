@@ -68,6 +68,9 @@ def main():
     parser.add_argument("--linscale", type=float, default=1.0,
                         help="size of the linear range in decades of the log range (symlog; default 1)")
     parser.add_argument("--ymin", type=float, default=Y_LIMITS[0], help=f"lower nsigma limit (default {Y_LIMITS[0]:g})")
+    parser.add_argument("--ymax", type=float, default=Y_LIMITS[1], help=f"upper nsigma limit (default {Y_LIMITS[1]:g})")
+    parser.add_argument("--xmin", type=float, default=X_LIMITS[0], help=f"lower NMSE limit (default {X_LIMITS[0]:g})")
+    parser.add_argument("--xmax", type=float, default=X_LIMITS[1], help=f"upper NMSE limit (default {X_LIMITS[1]:g})")
     args = parser.parse_args()
 
     threshold = load_threshold(args.threshold)
@@ -101,12 +104,16 @@ def main():
             # Labelled ticks inside the linear range, decades above it.
             step = 2 if args.linthresh <= 12 else 5
             linear = np.arange(np.ceil(args.ymin / step) * step, args.linthresh, step)
-            decades = 10.0 ** np.arange(np.ceil(np.log10(args.linthresh)), np.log10(Y_LIMITS[1]) + 1)
+            decades = 10.0 ** np.arange(np.ceil(np.log10(args.linthresh)), np.log10(args.ymax) + 1)
             ticks = np.concatenate([linear, decades])
-            ax.set_yticks(ticks, [f"{t:g}" if t < args.linthresh else rf"$10^{{{int(np.log10(t))}}}$" for t in ticks])
+            ax.set_yticks(ticks, [f"{t + 0:g}" if t < args.linthresh else rf"$10^{{{int(np.log10(t))}}}$" for t in ticks])
     ax.set_ylabel(r"$n_{\sigma}$")
-    ax.set_xlim(*X_LIMITS)
-    ax.set_ylim(args.ymin, Y_LIMITS[1])
+    ax.set_xlim(args.xmin, args.xmax)
+    ax.set_ylim(args.ymin, args.ymax)
+    outside = sum(int(((d["nmse"] < args.xmin) | (d["nmse"] > args.xmax) | (d["nsigma"] < args.ymin)
+                       | (d["nsigma"] > args.ymax)).sum()) for d in (signal, noise))
+    if outside:
+        print(f"warning: {outside} triggers outside the axis limits")
     ax.grid(True, alpha=0.3)
     ax.legend(handles=[signal_points, noise_points, threshold_line], loc="upper right", frameon=True)
     fig.colorbar(signal_points, ax=ax, pad=0.02).set_label("SNR")

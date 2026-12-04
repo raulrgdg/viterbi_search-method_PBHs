@@ -8,6 +8,11 @@ draw, and one summary row per (pack, signal) with the median, mean, RMS and
 quantiles of the SNR over the draws. A third CSV (mchirp, distance,
 optimal_snr = median) is the table used to colour Fig. 5.
 
+The signals are the paper / v13 population (build_signal_grid, campaign slices), which was injected
+with the "v13" time-to-merger framing (config.T_TO_MERGER_BY_MCHIRP), so that framing is used by
+default; ``--framing spread`` gives the option-E framing. The t_to_merger used is written in the
+summary and draws CSVs.
+
 The paper table (paper_data/snr/injection_snr_sky_median.csv) used one pack
 per campaign slice (~12 h):
 
@@ -24,7 +29,7 @@ import numpy as np
 
 import _setup  # noqa: F401  (adds src/ to sys.path)
 from pbh_viterbi.campaign import assignment_for_pack
-from pbh_viterbi.config import DEC_RANGE, POL_RANGE, RA_RANGE
+from pbh_viterbi.config import DEC_RANGE, POL_RANGE, RA_RANGE, t_to_merger_for_mchirp
 from pbh_viterbi.o3.frames import read_pack_frames
 from pbh_viterbi.o3.packs import pack_window, parse_pack_list
 from pbh_viterbi.paths import O3_DIR, SEARCH_RESULTS_DIR, o3_pack_dir
@@ -56,6 +61,9 @@ def main():
     parser.add_argument("--max-signals", type=int, default=None, help="Only the first N signals of each slice.")
     parser.add_argument("--o3-dir", type=Path, default=O3_DIR)
     parser.add_argument("--output-prefix", type=Path, default=SEARCH_RESULTS_DIR / "pack_sky_snr")
+    parser.add_argument("--framing", choices=("v13", "spread"), default="v13",
+                        help="t_to_merger framing (config.t_to_merger_for_mchirp); default v13, the one this "
+                             "population was injected with.")
     args = parser.parse_args()
 
     from pycbc.conversions import mchirp_from_mass1_mass2
@@ -75,19 +83,20 @@ def main():
             tic = time.time()
             m1, m2, distance = grid[signal_id]
             mchirp = float(mchirp_from_mass1_mass2(m1, m2))
-            polarizations = frame_polarizations(m1, m2, distance, t_start)
+            t_to_merger = t_to_merger_for_mchirp(mchirp, args.framing)
+            polarizations = frame_polarizations(m1, m2, distance, t_start, t_to_merger=t_to_merger)
             snrs = []
             for sky_index in range(args.n_sky):
-                ra, dec, pol = rng.uniform(*RA_RANGE), rng.uniform(*DEC_RANGE), rng.uniform(*POL_RANGE)
+                ra, dec, pol = rng.uniform(*RA_RANGE), float(np.arcsin(rng.uniform(np.sin(DEC_RANGE[0]), np.sin(DEC_RANGE[1])))), rng.uniform(*POL_RANGE)
                 snr = optimal_snr(polarizations, ra, dec, pol, psd_freqs, psd_values)
                 snrs.append(snr)
                 draws.append({"pack": pack, "cluster": assignment.cluster, "signal_index": signal_id,
-                              "mchirp": mchirp, "distance": distance, "sky_index": sky_index,
+                              "mchirp": mchirp, "distance": distance, "t_to_merger": t_to_merger, "sky_index": sky_index,
                               "ra": float(ra), "dec": float(dec), "pol": float(pol), "optimal_snr_pack_sky": snr})
             snrs = np.asarray(snrs)
             summary.append({
                 "pack": pack, "cluster": assignment.cluster, "signal_index": signal_id, "mchirp": mchirp,
-                "distance": distance, "n_sky": args.n_sky,
+                "distance": distance, "t_to_merger": t_to_merger, "framing": args.framing, "n_sky": args.n_sky,
                 "snr_median_pack_sky": float(np.median(snrs)),
                 "snr_mean_pack_sky": float(np.mean(snrs)),
                 "snr_rms_pack_sky": float(np.sqrt(np.mean(snrs ** 2))),

@@ -4,7 +4,7 @@
 For the new campaign (hybrid Tsft selection, linear threshold R_a >= t, one
 threshold JSON per FAR) and for the paper campaign (paper_data, polynomial
 threshold), per chirp mass: recovered fraction and distance reach d_L,95%
-(pbh_viterbi.sensitivity, Wilson bounds). Writes a CSV, a Markdown table and two
+(pbh_viterbi.sensitivity; per-distance efficiency by default, --reach-method). Writes a CSV, a Markdown table and two
 figures (recovered fraction and d95 vs chirp mass).
 
     python analysis/campaign_summary.py --campaign-csv results/search/injected_campaign.csv \\
@@ -40,9 +40,9 @@ def recovered(df, threshold_path):
     return is_candidate(threshold, nmse, pd.to_numeric(df["nsigma"], errors="coerce"))
 
 
-def per_mass(df, rec, label):
+def per_mass(df, rec, label, method="efficiency"):
     df = df.assign(rec=rec, mc=df["mchirp"].round(8))
-    reach = distance_reach(df["mchirp"], df["distance"], rec).assign(mc=lambda r: r["mchirp"].round(8))
+    reach = distance_reach(df["mchirp"], df["distance"], rec, method=method).assign(mc=lambda r: r["mchirp"].round(8))
     out = df.groupby("mc").agg(n=("rec", "size"), recovered=("rec", "mean")).reset_index()
     out = out.merge(reach[["mc", "d95", "d95_low", "d95_high"]], on="mc", how="left")
     out[["d95", "d95_low", "d95_high"]] *= 1e3  # Mpc -> kpc
@@ -55,18 +55,22 @@ def main():
     parser.add_argument("--threshold", action="append", required=True,
                         help="FAR_PERCENT=path of a linear threshold JSON (repeat for each FAR).")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--label", default="v1.3 hybrid",
+                        help="Legend name of the campaign in the figures (default: 'v1.3 hybrid').")
+    parser.add_argument("--reach-method", choices=("efficiency", "cumulative"), default="efficiency",
+                        help="d95 definition (pbh_viterbi.sensitivity); 'cumulative' is the paper v1.0 one.")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
     campaign = pd.read_csv(args.campaign_csv)
     paper = pd.read_csv(PAPER_CSV).drop_duplicates(["pack", "mchirp", "distance"])
-    tables = [per_mass(paper, recovered(paper, PAPER_THRESHOLD), "paper")]
+    tables = [per_mass(paper, recovered(paper, PAPER_THRESHOLD), "paper", args.reach_method)]
     totals = {"paper": dict(n=len(paper), recovered=float(recovered(paper, PAPER_THRESHOLD).mean()),
                             far="4/108 (polynomial)")}
     for item in args.threshold:
         far, path = item.split("=", 1)
         rec = recovered(campaign, Path(path))
-        tables.append(per_mass(campaign, rec, far))
+        tables.append(per_mass(campaign, rec, far, args.reach_method))
         info = json.loads(Path(path).read_text())
         totals[far] = dict(n=len(campaign), recovered=float(rec.mean()),
                            far=f"{info['false_positives']}/{info['noise_triggers_total']}")
@@ -95,7 +99,8 @@ def main():
     (args.out / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 
-    labels = {"paper": "paper v1.0 (polynomial, FAR 3.7%)", "3": "v1.2 hybrid, FAR 3%", "1": "v1.2 hybrid, FAR 1%"}
+    labels = {"paper": "paper v1.0 (polynomial, FAR 3.7%)"}
+    labels.update({s: f"{args.label}, FAR {s}%" for s in sets if s != "paper"})
     for quantity, ylabel, fname in (("recovered", "recovered fraction", "fig_recovered_vs_mass"),
                                     ("d95", r"$d_{L,95\%}$ (kpc)", "fig_d95_vs_mass")):
         fig, ax = plt.subplots(figsize=(7.5, 4.5))
