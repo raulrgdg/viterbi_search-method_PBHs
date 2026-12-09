@@ -1,5 +1,57 @@
 # Changelog
 
+## v1.3.2
+
+Code of the injection campaigns v13.1 and v13.2 (tag `v13.2` is the same code without
+this entry). There is no v1.3.1 release.
+
+### Changed
+
+* **Isotropic sky.** `waveform.injection.sample_sky` draws sin δ uniform; up to v1.3.0
+  δ itself was uniform, which put too many signals near the poles. The SNR scripts
+  (`analysis/snr_grid.py`, `analysis/sky_marginalized_snr.py`) draw the sky the same way.
+* **Time to merger per chirp mass** (`config.TTM_FRAMING = "spread"`).
+  * 𝓜 < 10⁻³ M☉ (they drift < ~3 Hz over a chunk): each mass gets its own centre in
+    80–110 Hz, spread over the band and decorrelated from the mass, with the whole track
+    ≥ 0.25 Hz away from the strong lines of the O3b H1 ASD.
+  * 10⁻³ ≤ 𝓜 < 5.2·10⁻³ M☉: the track is centred on 103 Hz and ends at most at 124.8 Hz.
+  * Heavier masses: 32780 s, as before.
+  * `framing="v13"` keeps the previous table, now extended down to 10⁻⁵ M☉;
+    the SNR scripts take `--framing` (default `v13`, the framing of the paper grid).
+* **Distance reach from the per-distance efficiency** (`sensitivity.distance_reach`,
+  `method="efficiency"`, default). A non-increasing curve is fitted to the recovered
+  fraction at each distance (weighted isotonic regression); d_L,95% is its 95% crossing,
+  interpolated in log d. The 68% bounds are Wilson bounds that use only the
+  monotonicity of the efficiency; `censored` flags masses still ≥ 95% at the largest
+  distance. The cumulative fraction of v1.0 grew with the number of injections at small
+  distance; it is kept as `method="cumulative"` (`--reach-method cumulative` in
+  `fig6`, `fig7` and `campaign_summary.py`) to reproduce the paper.
+* **a = 1.5** (`config.RANKING_NMSE_WEIGHT`, 2 in v1.2), recalibrated with the v1.3 maps
+  on 3000 injections in 15 chunks outside the campaign (`studies/a_calibration`). The
+  provisional threshold is 7.62 (FAR 1%, 1/141 noise chunks); FAR 3% gives t = 6.77.
+* Figure 4 builds its map as the v1.3 search (chunk high-pass, `bin+sft`), injecting in
+  memory.
+
+### New
+
+* **Campaign plans.** `CAMPAIGN` (and `campaign_packs`, `injected_search
+  --campaign-plan`) can be a folder with `packs.csv` (pack, role, block) and
+  `signals.csv` (signal_id, mchirp, distance in Mpc, block): every pack with role
+  `search` injects the signals of its block. `submit_condor.sh` and `finalize.sh` use
+  the block size as the complete row count, 18 jobs per pack (`N_JOBS`) and 6 GB.
+* `fig5`: `--xmin`, `--xmax`, `--ymax`, and a warning for triggers outside the axes.
+  `fig6`, `fig7`: axis limits; `fig7 --fill-gaps` and `--side-symlog` for grids where
+  each mass has its own distances. `campaign_summary.py --label`.
+* `figures/fig_signal_morphology.py`: an O3b spectrogram with six injected chirp
+  masses, processed as the v1.3 search.
+* `figures/fig_ranking_distribution.py`: PDFs of R_a for injections and noise.
+
+### Known issue
+
+* Two Condor jobs of the same pack can merge its shards twice or too early when a
+  job is restarted after a disconnection, leaving rows unmerged. `finalize.sh` only
+  counts rows: after a campaign, check the exact signal ids of every pack.
+
 ## v1.3.0
 
 ### Changed

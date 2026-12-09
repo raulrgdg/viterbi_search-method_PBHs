@@ -10,8 +10,13 @@ This is the code of
 
 ## Versions
 
-This is **version 1.3** of the pipeline. See [CHANGELOG.md](CHANGELOG.md) for details;
+This is **version 1.3.2** of the pipeline. See [CHANGELOG.md](CHANGELOG.md) for details;
 the paper results (v1.0) are in `paper_data/`.
+
+**v1.3.2** (injection campaign and sensitivity with the v1.3 maps):
+* each light signal gets its own frequency, away from the ASD lines (`config.TTM_FRAMING`);
+* d_L,95% from the recovered fraction at each distance (`method="cumulative"`: paper);
+* a campaign can be any list of signals and chunks (`CAMPAIGN=<plan folder>`).
 
 **v1.3** (new SFT maps and a second detector):
 * the strain of each chunk is high-passed once, instead of every SFT segment: the
@@ -184,8 +189,9 @@ python figures/fig5_trigger_plane.py      # fig1_... to fig8_...
 ```
 
 Figures 1, 3 and 5–8 are drawn from the data in `paper_data/` in seconds.
-Figures 2 and 4 inject a signal into O3b chunks 8 and 10 with
-`lalpulsar_MakeSFTs` (download them first) and take ~30 min the first time.
+Figure 2 injects a signal into O3b chunk 8 with `lalpulsar_MakeSFTs` and takes
+~30 min the first time; Figure 4 injects into chunk 10 in memory and builds the map
+as the v1.3 search does (download both chunks first).
 Plots are written to `results/plots/`.
 
 ## Repository layout
